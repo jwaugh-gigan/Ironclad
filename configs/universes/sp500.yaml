@@ -1,0 +1,23 @@
+# Starter local S&P 500 universe file.
+# Keep this file under operator control and refresh it before production-scale S&P runs.
+symbols:
+  - AAPL
+  - MSFT
+  - NVDA
+  - AMZN
+  - GOOGL
+  - GOOG
+  - META
+  - BRK.B
+  - LLY
+  - AVGO
+  - JPM
+  - XOM
+  - UNH
+  - V
+  - PG
+  - COST
+  - MA
+  - HD
+  - MRK
+  - ABBV

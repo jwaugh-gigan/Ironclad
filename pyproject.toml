@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ironclad-trader"
+version = "0.1.0"
+description = "Paper-trading bot with Alpaca, TensorFlow, SQLite state, and Parquet research data."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "alpaca-py>=0.28",
+  "numpy>=1.26",
+  "pandas>=2.2",
+  "pyarrow>=15",
+  "python-dotenv>=1.0",
+  "PyYAML>=6.0",
+  "tensorflow>=2.16",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+]
+gpu = [
+  "tensorflow[and-cuda]>=2.16; platform_system == 'Linux' and platform_machine == 'x86_64'",
+]
+
+[project.scripts]
+ironclad = "ironclad.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]

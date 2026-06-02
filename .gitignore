@@ -1,0 +1,13 @@
+/.venv/
+/.agents/
+/.codex/
+/.pytest_cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+/.env
+/var/
+/data/
+/reports/
+/models/registry/
