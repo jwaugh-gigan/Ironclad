@@ -93,7 +93,7 @@ Alpaca bars are first stored as raw observations:
 }
 ```
 
-Feature generation combines hourly context with the latest daily context and computes the target:
+Feature generation combines hourly context with the prior completed daily bar and computes the target:
 
 ```text
 label_next_close_return = next_daily_close / current_hourly_close - 1

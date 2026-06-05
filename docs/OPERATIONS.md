@@ -4,7 +4,7 @@ Ironclad has three main workflows:
 
 1. Validate configuration and environment.
 2. Build research data, train a model, and approve it.
-3. Run paper-trading commands with a kill switch.
+3. Run paper-trading sessions, reconcile Alpaca, and generate daily reports.
 
 ## Install
 
@@ -16,6 +16,15 @@ cp .env.example .env
 ```
 
 Edit `.env` with Alpaca paper credentials. V1 intentionally refuses non-paper trading.
+
+Required Alpaca paper values:
+
+```text
+APCA_API_KEY_ID=...
+APCA_API_SECRET_KEY=...
+APCA_API_BASE_URL=https://paper-api.alpaca.markets
+IRONCLAD_ENV=paper
+```
 
 On Linux NVIDIA GPU systems, install TensorFlow's CUDA pip wheels too:
 
@@ -39,6 +48,19 @@ ironclad trade status --config configs/bot.yaml
 
 For Alpaca Basic market data, keep `data.feed: iex` in `configs/bot.yaml`. Recent SIP data requires a paid data subscription.
 
+The default paper profile now uses the first 101 symbols from the S&P universe file and fully-invested sizing:
+
+```yaml
+universe:
+  mode: sp500
+  max_symbols: 101
+
+position_sizing:
+  mode: fully_invested
+```
+
+If you change universe size, rerun data fetch, feature build, training, backtest, and model approval before trading.
+
 ## Research Flow
 
 The training flow has three separate steps:
@@ -58,6 +80,8 @@ data/parquet/bars/timeframe=1Hour/part-000.parquet
 
 The profile controls data size. For example, `single_gpu` allows more symbols, more history, a larger batch size, and more epochs than `macbook`.
 
+`data fetch`, `features build`, and `train` print timestamped progress lines while running. Progress is written to stderr, and the final command result remains JSON on stdout.
+
 For Linux NVIDIA GPU training with TensorFlow's CUDA pip wheels, source the local GPU environment helper before running TensorFlow commands:
 
 ```bash
@@ -68,7 +92,7 @@ ironclad train --profile single_gpu
 
 `single_gpu` requires TensorFlow to see a GPU. If the GPU check prints an empty list, fix the CUDA runtime path before training or use `--profile macbook` for CPU training.
 
-`ironclad features build` reads the stored daily and hourly bars, creates one training row per hourly decision point, adds the next-close-return label, and writes:
+`ironclad features build` reads the stored daily and hourly bars, creates one training row per hourly decision point, uses only prior completed daily bars for daily context, adds the next-close-return label, and writes:
 
 ```text
 data/parquet/features/part-000.parquet
@@ -83,67 +107,7 @@ models/registry/RUN_ID/metadata.json
 
 If `train` reports `no_feature_data`, run `ironclad features build` first.
 
-## Example Raw Bar
-
-Raw bars are market observations from Alpaca. A daily or hourly bar has this shape:
-
-```json
-{
-  "symbol": "AAPL",
-  "timestamp": "2026-01-02T15:00:00+00:00",
-  "open": 100.25,
-  "high": 101.10,
-  "low": 99.80,
-  "close": 100.90,
-  "volume": 1250000,
-  "timeframe": "1Hour"
-}
-```
-
-Bars are not model inputs by themselves. They are stored so feature generation and backtests can be replayed later.
-
-## Example Training Row
-
-Feature generation converts bars into TensorFlow-ready rows:
-
-```json
-{
-  "symbol": "AAPL",
-  "timestamp": "2026-01-02T15:00:00+00:00",
-  "hour": 15,
-  "hour_sin": -0.7071,
-  "hour_cos": -0.7071,
-  "open": 100.25,
-  "high": 101.10,
-  "low": 99.80,
-  "close": 100.90,
-  "volume": 1250000,
-  "hour_return": 0.00898,
-  "close_to_open_return": 0.00648,
-  "hour_range_pct": 0.01303,
-  "hour_close_position": 0.84615,
-  "volume_change_1h": 0.12,
-  "daily_open": 98.50,
-  "daily_high": 101.50,
-  "daily_low": 98.20,
-  "daily_close": 99.75,
-  "daily_volume": 84500000,
-  "daily_return": 0.0047,
-  "daily_range_pct": 0.0336,
-  "daily_close_position": 0.4697,
-  "daily_volume_change": -0.08,
-  "close_vs_daily_close": 0.0115,
-  "label_next_close_return": 0.02180
-}
-```
-
-During training, `symbol`, `timestamp`, and `label_next_close_return` are not feature inputs. The numeric model input vector is:
-
-```text
-[hour, hour_sin, hour_cos, open, high, low, close, volume, hour_return, ...]
-```
-
-The target value is `label_next_close_return`. The default model stores feature normalization inside the `.keras` artifact, learns to predict that value, and the bot ranks symbols by the predicted score.
+Read `docs/MODEL_AUTHORING.md` for raw bar examples, feature rows, label semantics, and the model module contract.
 
 ## Backtest And Approval
 
@@ -152,11 +116,68 @@ ironclad backtest --model RUN_ID
 ironclad model approve RUN_ID
 ```
 
-`ironclad backtest` evaluates whether a model meets the configured approval gate. The current implementation includes the gate plumbing and metrics checks; the replay backtester should be expanded as the trading loop matures.
+`ironclad backtest` replays the stored feature Parquet through the saved model, scores each hourly decision point, applies the same buy ranking, risk engine, sell rules, and same-day sell block used by paper trading, then evaluates the configured gate. It writes the pass/fail result back to SQLite. `ironclad model approve` refuses runs that did not pass this replay gate.
+
+Backtest `risk_blocks` are normal risk-engine blocks, such as cash reserve or daily buy limits. `rule_violations` means the replay saw invalid data or an impossible state and will fail approval.
 
 `ironclad model approve` marks a passing model as tradable in SQLite. Trading commands block order submission when no model is approved.
 
-## Start And Stop
+## Daily Manual Routine
+
+Before market hours, check state:
+
+```bash
+ironclad trade status --config configs/bot.yaml
+```
+
+Start an hourly observation session:
+
+```bash
+ironclad trade session start --config configs/bot.yaml --dry-run
+```
+
+Start an hourly paper-order execution session only after reviewing a dry run:
+
+```bash
+ironclad trade session start --config configs/bot.yaml --execute
+```
+
+The session runs one pass every `trading.scan_interval_minutes`. Each pass fetches recent daily/hourly Alpaca bars, builds one latest feature row per symbol, scores the approved model, evaluates risk, and submits paper orders only with `--execute`.
+
+Execution mode is part of the audit trail:
+
+- `--dry-run` means observe and audit decisions without submitting Alpaca orders.
+- `--execute` explicitly allows Alpaca paper order submission.
+- If neither flag is passed, the command follows `trading.dry_run_default`, currently `true`.
+- `--dry-run` and `--execute` are mutually exclusive.
+- Any API, service wrapper, or UI that starts execution should present an explicit execute confirmation before calling the non-dry-run path.
+- The prompt record should include operator/request id, requested mode, phase, approved run id, decision time when known, and any reason text so the daily report can explain the pass.
+
+Stop the normal daily session with Ctrl+C. Do not use `trade stop` for normal shutdown because it enables the kill switch.
+
+After market close, generate the report:
+
+```bash
+ironclad report daily --config configs/bot.yaml --date YYYY-MM-DD
+```
+
+The report command reconciles Alpaca account, orders, fills, and positions into SQLite, then writes:
+
+```text
+reports/YYYY-MM-DD.md
+reports/YYYY-MM-DD.csv
+```
+
+Daily reports include decision audit/outcome rows when they have been recorded, plus derived metrics:
+
+- Overall and top-k hit rate from decision outcomes.
+- Turnover from filled notional divided by ending equity.
+- Slippage in basis points from decision outcomes or proposal/fill price pairs.
+- Max drawdown from account equity snapshots.
+- Per-symbol signal, order, fill, outcome, blocked, slippage, and P&L aggregates.
+- Blocked counts by reason and symbol.
+
+## One-Off Runs
 
 Dry-run once:
 
@@ -164,23 +185,35 @@ Dry-run once:
 ironclad trade once --config configs/bot.yaml --phase all --dry-run
 ```
 
-`trade once` runs one trading pass. With `--dry-run`, it checks readiness and safety gates but does not submit Alpaca orders. Use `--phase buy`, `--phase sell`, or `--phase all`.
+`trade once` runs one trading pass. It fetches recent Alpaca daily/hourly bars for the configured universe, builds one inference row per symbol, scores the approved model, and evaluates risk controls. With `--dry-run`, it prints the predictions and would-submit orders but does not submit Alpaca orders. Use `--phase buy`, `--phase sell`, or `--phase all`.
 
-Start the scheduled service:
+Submit one paper-trading pass only after the dry-run output looks right:
+
+```bash
+ironclad trade once --config configs/bot.yaml --phase all --execute
+```
+
+For API-driven one-off execution, require the same explicit execute prompt described above before mapping the request to non-dry-run execution.
+
+V1 is still paper-only and refuses non-paper Alpaca credentials. If `trading.regular_hours_only` is true, non-dry-run trading blocks outside regular US market hours.
+
+Start the legacy scheduled service:
 
 ```bash
 ironclad trade start --config configs/bot.yaml --dry-run
 ```
 
-`trade start` runs the scheduled service loop using `trading.scan_interval_minutes`. Keep `--dry-run` while validating data, model approval, and risk behavior.
+`trade start` runs the same loop as `trade session start`, but `trade session start` is the recommended manual daily command.
 
-Stop trading:
+Emergency stop:
 
 ```bash
 ironclad trade stop --config configs/bot.yaml
 ```
 
 `trade stop` enables the SQLite kill switch and attempts to cancel open unfilled orders if Alpaca is available. It does not liquidate positions by default. Creating `var/KILL_SWITCH` also blocks all new orders.
+
+To trade again after an emergency stop, clear the kill switch in SQLite or remove `var/KILL_SWITCH` if that file was used.
 
 ## Demo Command
 
@@ -194,7 +227,7 @@ The demo command exercises the module APIs with local fakes and temporary state.
 
 SQLite stores operational state at `state.database_path` in `configs/bot.yaml`.
 
-Use it for order audit history, positions, risk decisions, kill-switch state, and approved model records. Do not store large feature matrices there.
+Use it for order audit history, positions, risk decisions, durable decision audit/outcome rows, kill-switch state, and approved model records. Do not store large feature matrices there.
 
 Parquet stores research data under `data.parquet_root`:
 
@@ -204,3 +237,22 @@ data/parquet/features/
 ```
 
 This split keeps live operational state transactional and keeps large training datasets efficient to scan.
+
+## Risk And Scaling
+
+Risk controls are configured in `configs/bot.yaml` and are evaluated before any paper order can be submitted. The current controls include long-only trading, denylist, maximum open positions, daily buy limits, single-position exposure, gross exposure, cash reserve, minimum price, minimum average dollar volume, stop loss, take profit, trailing stop, and max hold days.
+
+Universe scale is controlled by `universe.mode` and `universe.max_symbols`:
+
+- `watchlist`: fastest debug path.
+- `sp500`: local S&P file in `configs/universes/sp500.yaml`; current default uses 101 symbols.
+- `full_market`: Alpaca asset-driven mode for future hardening.
+
+Large historical datasets, features, and model inputs stay in Parquet. Operational audit state stays in SQLite.
+
+## More References
+
+- `docs/API.md` lists every command, option, output shape, and side effect.
+- `docs/REPORTING.md` explains report fields, accounting source of truth, and diagrams.
+- `docs/MODEL_AUTHORING.md` explains feature rows, model modules, and training metadata.
+- `docs/TESTING.md` explains local tests and safe API audit prompts.

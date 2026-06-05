@@ -15,4 +15,12 @@ ironclad config validate --config configs/bot.yaml
 ironclad trade status --config configs/bot.yaml
 ```
 
-See `docs/OPERATIONS.md` for setup and operating instructions.
+See `docs/OPERATIONS.md` for setup, daily operation, safety controls, risk rules, and scaling notes.
+
+## Documentation
+
+- [Operations](docs/OPERATIONS.md): setup, daily trading routine, safety controls.
+- [Command API](docs/API.md): every `ironclad` command, options, outputs, and side effects.
+- [Reporting](docs/REPORTING.md): daily report contents, accounting source of truth, and diagrams.
+- [Model Authoring](docs/MODEL_AUTHORING.md): feature rows, training metadata, and model module contract.
+- [Testing](docs/TESTING.md): local test commands and safe API audit prompt.

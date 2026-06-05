@@ -1,4 +1,4 @@
-from .engine import AccountSnapshot, OrderProposal, PositionSnapshot, RiskDecision, RiskEngine
+from .engine import AccountSnapshot, OrderProposal, PositionSnapshot, RiskDecision, RiskEngine, position_value
 
 __all__ = [
     "AccountSnapshot",
@@ -6,4 +6,5 @@ __all__ = [
     "PositionSnapshot",
     "RiskDecision",
     "RiskEngine",
+    "position_value",
 ]

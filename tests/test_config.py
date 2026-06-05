@@ -11,7 +11,8 @@ class ConfigTests(unittest.TestCase):
         config = load_config("configs/bot.yaml")
         self.assertEqual(config["environment"], "paper")
         self.assertEqual(config["data"]["feed"], "iex")
-        self.assertEqual(config["universe"]["mode"], "watchlist")
+        self.assertEqual(config["universe"]["mode"], "sp500")
+        self.assertEqual(config["universe"]["max_symbols"], 101)
         self.assertEqual(config["universe"]["watchlist"][0], "AAPL")
 
     def test_validate_rejects_live_environment(self):

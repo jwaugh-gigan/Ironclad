@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ..env import AlpacaEnv, get_alpaca_env
+from ..env import get_alpaca_env
 from ..errors import MissingDependencyError, PaperTradingSafetyError
 
 

@@ -18,6 +18,20 @@ class BacktestGateTests(unittest.TestCase):
         self.assertFalse(result.passed)
         self.assertIn("trading_rule_violations", result.reasons)
 
+    def test_gate_allows_risk_blocks(self):
+        gate = BacktestGate.from_config(load_config("configs/bot.yaml"))
+        result = gate.evaluate(
+            {
+                "total_return": 0.01,
+                "sharpe": 1,
+                "max_drawdown_pct": 1,
+                "trades": 100,
+                "rule_violations": 0,
+                "risk_blocks": 25,
+            }
+        )
+        self.assertTrue(result.passed)
+
 
 if __name__ == "__main__":
     unittest.main()

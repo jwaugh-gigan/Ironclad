@@ -91,8 +91,15 @@ class RiskEngine:
             return RiskDecision(False, "invalid_notional")
 
         max_single = account.equity * float(self.risk.get("max_single_position_exposure_pct", 0)) / 100
-        if max_single > 0 and notional > max_single:
-            return RiskDecision(False, "max_single_position_exposure_exceeded", {"max": max_single})
+        existing_symbol_exposure = sum(
+            position_value(position) for position in positions if position.symbol == proposal.symbol
+        )
+        if max_single > 0 and existing_symbol_exposure + notional > max_single:
+            return RiskDecision(
+                False,
+                "max_single_position_exposure_exceeded",
+                {"max": max_single, "current": existing_symbol_exposure},
+            )
 
         current_exposure = sum(position_value(position) for position in positions)
         max_gross = account.equity * float(self.risk.get("max_gross_exposure_pct", 0)) / 100

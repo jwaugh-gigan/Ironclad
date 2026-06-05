@@ -21,9 +21,19 @@ class RiskTests(unittest.TestCase):
 
     def test_blocks_excess_single_position(self):
         decision = self.engine.evaluate_order(
-            OrderProposal("AAPL", "buy", notional=10000, price=200),
+            OrderProposal("AAPL", "buy", notional=20000, price=200),
             AccountSnapshot(cash=50000, equity=100000),
             [],
+            market_stats={"price": 200, "avg_dollar_volume": 50000000},
+        )
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "max_single_position_exposure_exceeded")
+
+    def test_blocks_top_up_that_exceeds_single_position_cap(self):
+        decision = self.engine.evaluate_order(
+            OrderProposal("AAPL", "buy", notional=2000, price=200),
+            AccountSnapshot(cash=50000, equity=100000),
+            [PositionSnapshot("AAPL", qty=45, avg_entry_price=200, opened_at="2026-01-01T15:00:00+00:00")],
             market_stats={"price": 200, "avg_dollar_volume": 50000000},
         )
         self.assertFalse(decision.allowed)

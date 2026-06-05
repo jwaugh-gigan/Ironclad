@@ -10,9 +10,9 @@ data:
   feed: iex
 
 universe:
-  mode: watchlist
+  mode: sp500
   sp500_file: configs/universes/sp500.yaml
-  max_symbols: 25
+  max_symbols: 101
   watchlist:
     - AAPL
     - MSFT
@@ -28,24 +28,29 @@ universe:
 trading:
   regular_hours_only: true
   scan_interval_minutes: 60
-  buy_top_n: 5
+  inference_history_days: 30
+  buy_top_n: 20
   order_type: market
   time_in_force: day
   dry_run_default: true
 
 position_sizing:
+  mode: fully_invested
+  target_cash_reserve_pct: 5
+  rebalance_existing_positions: false
+  max_new_positions_per_pass: 5
   default_order_notional: 1000
   confidence_scale: true
-  min_order_notional: 100
-  max_order_notional: 2500
+  min_order_notional: 25
+  max_order_notional: 100000
 
 risk:
   long_only: true
-  max_open_positions: 20
-  max_single_position_exposure_pct: 5
-  max_gross_exposure_pct: 60
-  min_cash_reserve_pct: 20
-  max_daily_buy_orders: 10
+  max_open_positions: 25
+  max_single_position_exposure_pct: 10
+  max_gross_exposure_pct: 100
+  min_cash_reserve_pct: 5
+  max_daily_buy_orders: 5
   stop_loss_pct: 5
   take_profit_pct: 12
   trailing_stop_pct: 7
@@ -59,7 +64,7 @@ model:
   module: models.default_ranker
   approved_run_id: null
   hold_score_threshold: 0
-  buy_score_threshold: 0
+  buy_score_threshold: 0.001
 
 backtest:
   min_trades: 20
